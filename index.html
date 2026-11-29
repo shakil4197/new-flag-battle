@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Flag Arena 250 — World Flag Battle Tournament</title>
+    <meta
+      name="description"
+      content="A 9:16 vertical elimination tournament where 250 world flags battle automatically until one champion remains, with continuous auto-starting matches and a persistent winners leaderboard."
+    />
+    <meta property="og:title" content="Flag Arena 250 — World Flag Battle Tournament" />
+    <meta
+      property="og:description"
+      content="Watch 250 world flags clash in a rotating elimination arena until a single champion is crowned, with automatic next-match cycling and an all-time leaderboard."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      window.addEventListener(
+        'error',
+        function (event) {
+          var src = event && event.filename ? String(event.filename) : '';
+          if (src.indexOf('chrome-extension://') === 0 || src.indexOf('moz-extension://') === 0) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        },
+        true
+      );
+    </script>
+  </head>
+  <body class="bg-[#090E1A] text-slate-100 antialiased selection:bg-amber-500/30 selection:text-amber-100">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

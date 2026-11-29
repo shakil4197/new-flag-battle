@@ -1,0 +1,6 @@
+{
+  "name": "Flag Arena 250",
+  "description": "A 9:16 vertical elimination tournament where 250 world flags battle automatically until one champion remains, with continuous auto-starting matches and a persistent winners leaderboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
