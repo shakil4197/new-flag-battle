@@ -6,7 +6,7 @@ import { getRectFlagDataUrl } from '../utils/flagRenderer';
 interface FlagBadgeProps {
   flag?: FlagCountry;
   code?: string;
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
   className?: string;
 }
 
@@ -16,6 +16,7 @@ const SIZE_CLASSES: Record<NonNullable<FlagBadgeProps['size']>, string> = {
   md: 'w-10 h-7 rounded-[5px]',
   lg: 'w-16 h-11 rounded-md',
   xl: 'w-28 h-[74px] rounded-lg',
+  '2xl': 'w-56 h-[148px] rounded-2xl',
 };
 
 export function FlagBadge({ flag, code, size = 'sm', className = '' }: FlagBadgeProps) {

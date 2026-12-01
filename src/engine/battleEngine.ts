@@ -7,7 +7,8 @@ export const STAGE_WIDTH = 540;
 export const STAGE_HEIGHT = 960;
 const ARENA_CX = STAGE_WIDTH * 0.5;
 const ARENA_CY = STAGE_HEIGHT * 0.505;
-const BASE_ARENA_RADIUS = 228;
+const BASE_INNER_RADIUS = 178;
+const RING_GAP_SPACING = 64; // Outer ring sits 64 logical px (128px on 1080x1920) outside inner ring
 
 interface ActiveFlagEntity {
   flag: FlagCountry;
@@ -18,6 +19,7 @@ interface ActiveFlagEntity {
   radius: number;
   rotation: number;
   vr: number;
+  ringZone: 'inner' | 'between';
   eliminated: boolean;
   fadeAlpha: number;
   trail: Array<{ x: number; y: number }>;
@@ -91,10 +93,14 @@ export class BattleEngine {
   private shockwaves: Shockwave[] = [];
   private floatingTags: FloatingTag[] = [];
 
-  private ringAngle: number = -Math.PI / 2;
-  private ringRadius: number = BASE_ARENA_RADIUS;
-  private targetRingRadius: number = BASE_ARENA_RADIUS;
-  private breachHalfAngle: number = 0.13; // ~15 deg tight opening initially
+  // Dual counter-rotating concentric rings
+  private innerRingAngle: number = Math.PI * 0.5;
+  private outerRingAngle: number = -Math.PI * 0.5;
+  private innerRadius: number = BASE_INNER_RADIUS;
+  private targetInnerRadius: number = BASE_INNER_RADIUS;
+  private outerRadius: number = BASE_INNER_RADIUS + RING_GAP_SPACING;
+  private innerBreachHalfAngle: number = 0.16;
+  private outerBreachHalfAngle: number = 0.15;
 
   private elapsedSeconds: number = 0;
   private pulseTimer: number = 0;
@@ -135,24 +141,27 @@ export class BattleEngine {
     this.stageBanner = null;
     this.stageBannerTimer = 0;
     this.reachedMilestones.clear();
-    this.ringRadius = BASE_ARENA_RADIUS;
-    this.targetRingRadius = BASE_ARENA_RADIUS;
-    this.ringAngle = Math.random() * Math.PI * 2;
-    this.breachHalfAngle = 0.13;
+
+    this.innerRadius = BASE_INNER_RADIUS;
+    this.targetInnerRadius = BASE_INNER_RADIUS;
+    this.outerRadius = BASE_INNER_RADIUS + RING_GAP_SPACING;
+    this.innerRingAngle = Math.random() * Math.PI * 2;
+    this.outerRingAngle = normalizeAngle(this.innerRingAngle + Math.PI);
+    this.innerBreachHalfAngle = 0.16;
+    this.outerBreachHalfAngle = 0.15;
 
     const shuffled = shuffleFlags(WORLD_FLAGS);
     const total = shuffled.length;
     const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-    const spawnRadiusMax = BASE_ARENA_RADIUS - 18;
+    const spawnRadiusMax = BASE_INNER_RADIUS - 16;
 
     this.entities = shuffled.map((flag, i) => {
-      // Uniform Vogel spiral distribution inside the circle
       const rDist = Math.sqrt((i + 0.5) / total) * spawnRadiusMax;
       const theta = i * goldenAngle;
       const x = ARENA_CX + Math.cos(theta) * rDist;
       const y = ARENA_CY + Math.sin(theta) * rDist;
 
-      const speed = 120 + Math.random() * 145;
+      const speed = 135 + Math.random() * 165;
       const vAngle = Math.random() * Math.PI * 2;
       return {
         flag,
@@ -160,9 +169,10 @@ export class BattleEngine {
         y,
         vx: Math.cos(vAngle) * speed,
         vy: Math.sin(vAngle) * speed,
-        radius: 10.2,
+        radius: 8.8,
         rotation: (Math.random() - 0.5) * 0.4,
-        vr: (Math.random() - 0.5) * 2.2,
+        vr: (Math.random() - 0.5) * 2.5,
+        ringZone: 'inner',
         eliminated: false,
         fadeAlpha: 1,
         trail: [],
@@ -175,26 +185,26 @@ export class BattleEngine {
 
   public startNewMatch(): void {
     this.initEntities(false);
-    this.triggerShockwave(ARENA_CX, ARENA_CY, BASE_ARENA_RADIUS * 1.15, '#F59E0B', 3.5);
+    this.triggerShockwave(ARENA_CX, ARENA_CY, this.outerRadius * 1.08, '#F59E0B', 3.5);
   }
 
   private getTargetFlagRadius(remaining: number): number {
-    if (remaining > 180) return 10.2;
-    if (remaining > 100) return 12.2;
-    if (remaining > 50) return 15.2;
-    if (remaining > 20) return 19.5;
-    if (remaining > 8) return 24.5;
-    if (remaining > 2) return 29.5;
-    if (remaining === 2) return 34.5;
+    if (remaining > 180) return 8.8;
+    if (remaining > 100) return 10.6;
+    if (remaining > 50) return 13.0;
+    if (remaining > 20) return 16.5;
+    if (remaining > 8) return 20.5;
+    if (remaining > 2) return 24.5;
+    if (remaining === 2) return 28.0;
     return 52;
   }
 
-  private getTargetRingRadius(remaining: number): number {
-    if (remaining > 120) return BASE_ARENA_RADIUS;
-    if (remaining > 40) return 214;
-    if (remaining > 16) return 198;
-    if (remaining > 4) return 182;
-    return 166;
+  private getTargetInnerRadius(remaining: number): number {
+    if (remaining > 120) return BASE_INNER_RADIUS;
+    if (remaining > 40) return 166;
+    if (remaining > 16) return 152;
+    if (remaining > 4) return 140;
+    return 128;
   }
 
   private triggerShockwave(
@@ -216,17 +226,17 @@ export class BattleEngine {
   }
 
   private spawnKnockoutBurst(x: number, y: number, flag: FlagCountry, isLateStage: boolean) {
-    const count = isLateStage ? 26 : 12;
+    const count = isLateStage ? 28 : 14;
     const palette = [...flag.colors, '#F8FAFC', '#F59E0B'];
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = (isLateStage ? 110 : 75) + Math.random() * (isLateStage ? 210 : 140);
+      const spd = (isLateStage ? 120 : 80) + Math.random() * (isLateStage ? 220 : 150);
       this.particles.push({
         x,
         y,
         vx: Math.cos(a) * spd,
         vy: Math.sin(a) * spd,
-        size: isLateStage ? 3.5 + Math.random() * 4 : 2.2 + Math.random() * 2.8,
+        size: isLateStage ? 3.5 + Math.random() * 4 : 2.3 + Math.random() * 2.8,
         color: palette[i % palette.length],
         alpha: 1,
         life: 0,
@@ -236,15 +246,37 @@ export class BattleEngine {
         spin: (Math.random() - 0.5) * 12,
       });
     }
-    this.triggerShockwave(x, y, isLateStage ? 64 : 36, flag.colors[0] ?? '#EF4444', isLateStage ? 3 : 2);
+    this.triggerShockwave(x, y, isLateStage ? 66 : 38, flag.colors[0] ?? '#EF4444', isLateStage ? 3 : 2);
     this.floatingTags.push({
       x,
       y,
-      vy: -38,
+      vy: -40,
       text: `${flag.code} OUT`,
       color: isLateStage ? '#FBBF24' : '#FCA5A5',
       alpha: 1,
     });
+  }
+
+  private spawnBorderSparks(x: number, y: number, color: string) {
+    if (this.particles.length > 260) return;
+    for (let i = 0; i < 4; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 55 + Math.random() * 110;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: 1.8 + Math.random() * 1.8,
+        color,
+        alpha: 0.95,
+        life: 0,
+        maxLife: 0.24 + Math.random() * 0.16,
+        shape: 'circle',
+        angle: 0,
+        spin: 0,
+      });
+    }
   }
 
   private spawnClashSparks(x: number, y: number, colorA: string, colorB: string) {
@@ -297,7 +329,6 @@ export class BattleEngine {
   public update(rawDt: number, speed: GameSpeed, paused: boolean): void {
     const dtClamped = Math.min(rawDt, 0.04);
 
-    // Always animate celebration fireworks & flying knockouts smoothly
     if (this.championCelebrationMode && this.championEntity) {
       this.updateVisualEffects(dtClamped);
       this.fireworkTimer += dtClamped;
@@ -305,12 +336,12 @@ export class BattleEngine {
         this.fireworkTimer = 0;
         this.spawnChampionFirework(this.championEntity.flag);
       }
-      // Glide champion smoothly toward arena center
       this.championEntity.x += (ARENA_CX - this.championEntity.x) * Math.min(1, dtClamped * 5);
       this.championEntity.y += (ARENA_CY - this.championEntity.y) * Math.min(1, dtClamped * 5);
       this.championEntity.radius += (54 - this.championEntity.radius) * Math.min(1, dtClamped * 5);
       this.championEntity.rotation *= 0.92;
-      this.ringAngle += dtClamped * 0.65;
+      this.innerRingAngle = normalizeAngle(this.innerRingAngle + dtClamped * 0.65);
+      this.outerRingAngle = normalizeAngle(this.outerRingAngle - dtClamped * 0.55);
       return;
     }
 
@@ -346,86 +377,94 @@ export class BattleEngine {
       }
     }
 
-    // Smoothly scale ring & flag radii
-    this.targetRingRadius = this.isIdlePreview
-      ? BASE_ARENA_RADIUS
-      : this.getTargetRingRadius(remaining);
-    this.ringRadius += (this.targetRingRadius - this.ringRadius) * Math.min(1, dt * 2.2);
+    // Smoothly adjust inner & outer concentric rings
+    this.targetInnerRadius = this.isIdlePreview
+      ? BASE_INNER_RADIUS
+      : this.getTargetInnerRadius(remaining);
+    this.innerRadius += (this.targetInnerRadius - this.innerRadius) * Math.min(1, dt * 2.2);
+    this.outerRadius = this.innerRadius + RING_GAP_SPACING;
 
-    const targetFlagR = this.isIdlePreview ? 10.2 : this.getTargetFlagRadius(remaining);
+    const targetFlagR = this.isIdlePreview ? 8.8 : this.getTargetFlagRadius(remaining);
 
-    // Tight, suspenseful breach width scaled gently as flags grow larger
-    const baseBreach =
+    // Tight, suspenseful gap widths on both rings
+    const baseInnerBreach =
       remaining > 150
-        ? 0.13
+        ? 0.175
         : remaining > 60
-          ? 0.145
+          ? 0.19
           : remaining > 16
-            ? 0.17
+            ? 0.215
             : remaining > 4
-              ? 0.205
-              : 0.235;
-    // Gentle anti-stall widening only after prolonged drought so gap stays visibly small
+              ? 0.24
+              : 0.27;
+    const baseOuterBreach =
+      remaining > 150
+        ? 0.155
+        : remaining > 60
+          ? 0.17
+          : remaining > 16
+            ? 0.195
+            : remaining > 4
+              ? 0.22
+              : 0.25;
+
     const stallBoost = this.isIdlePreview
       ? 0
-      : Math.min(0.14, Math.max(0, (this.timeSinceLastElim - 4.5) * 0.025));
-    this.breachHalfAngle = baseBreach + stallBoost;
+      : Math.min(0.16, Math.max(0, (this.timeSinceLastElim - 4.0) * 0.03));
 
-    const ringSpinSpeed = remaining <= 16 ? 1.55 : 1.15;
-    this.ringAngle = normalizeAngle(this.ringAngle + ringSpinSpeed * dt);
+    this.innerBreachHalfAngle = baseInnerBreach + stallBoost;
+    this.outerBreachHalfAngle = baseOuterBreach + stallBoost;
 
-    // Periodic radial pulse wave to keep gameplay kinetic & exciting
+    // Counter-rotating ring speeds: inner rotates CLOCKWISE (+), outer rotates COUNTER-CLOCKWISE (-)
+    const innerSpinSpeed = remaining <= 16 ? 1.55 : 1.2;
+    const outerSpinSpeed = remaining <= 16 ? -1.32 : -0.98;
+    this.innerRingAngle = normalizeAngle(this.innerRingAngle + innerSpinSpeed * dt);
+    this.outerRingAngle = normalizeAngle(this.outerRingAngle + outerSpinSpeed * dt);
+
+    // Occasional soft upward pop wave to keep balls lively
     this.pulseTimer += dt;
-    const pulseInterval = remaining <= 16 ? 2.2 : 3.2;
+    const pulseInterval = remaining <= 16 ? 2.6 : 3.8;
     let triggerPulse = false;
     if (this.pulseTimer >= pulseInterval) {
       this.pulseTimer = 0;
       triggerPulse = true;
       if (!this.isIdlePreview) {
-        this.triggerShockwave(ARENA_CX, ARENA_CY, this.ringRadius, 'rgba(56, 189, 248, 0.38)', 2);
+        this.triggerShockwave(ARENA_CX, ARENA_CY, this.innerRadius, 'rgba(56, 189, 248, 0.3)', 2);
       }
     }
 
-    // Update each active flag entity
-    const gravity = remaining <= 4 ? 105 : 138;
-    const minSpeed = remaining <= 16 ? 155 : 115;
-    const maxSpeed = remaining <= 16 ? 375 : 320;
+    // Stronger downward gravity ("more droppy") + higher velocity cap for big juicy border bounces
+    const gravity = remaining <= 4 ? 390 : 470;
+    const maxSpeed = remaining <= 16 ? 540 : 490;
 
     for (let i = 0; i < this.entities.length; i++) {
       const e = this.entities[i];
       e.radius += (targetFlagR - e.radius) * Math.min(1, dt * 3.5);
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt * 5);
 
-      // Gravity + subtle swirling angular impulse
+      // Strong droppy gravity
       e.vy += gravity * dt;
 
       if (triggerPulse) {
-        const dx = e.x - ARENA_CX;
-        const dy = e.y - ARENA_CY;
-        const dist = Math.hypot(dx, dy) || 1;
-        const kick = 65 + Math.random() * 55;
-        // Mix radial & tangential kick
-        e.vx += (dx / dist) * kick * 0.65 - (dy / dist) * kick * 0.55;
-        e.vy += (dy / dist) * kick * 0.65 + (dx / dist) * kick * 0.55;
+        const kickY = -(110 + Math.random() * 90);
+        const kickX = (Math.random() - 0.5) * 140;
+        e.vx += kickX;
+        e.vy += kickY;
       }
 
-      // Final 2 gentle duel engagement so they actively clash
+      // Final 2 gentle duel engagement so they collide actively
       if (!this.isIdlePreview && remaining === 2) {
         const other = this.entities[i === 0 ? 1 : 0];
         const dx = other.x - e.x;
         const dy = other.y - e.y;
         const d = Math.hypot(dx, dy) || 1;
-        e.vx += (dx / d) * 38 * dt;
-        e.vy += (dy / d) * 38 * dt;
+        e.vx += (dx / d) * 42 * dt;
+        e.vy += (dy / d) * 42 * dt;
       }
 
-      // Enforce vibrant kinetic energy bounds
+      // Cap extreme speeds cleanly while letting gravity freely accelerate drops
       const spd = Math.hypot(e.vx, e.vy);
-      if (spd < minSpeed && spd > 0.01) {
-        const scale = minSpeed / spd;
-        e.vx *= scale;
-        e.vy *= scale;
-      } else if (spd > maxSpeed) {
+      if (spd > maxSpeed) {
         const scale = maxSpeed / spd;
         e.vx *= scale;
         e.vy *= scale;
@@ -435,7 +474,6 @@ export class BattleEngine {
       e.y += e.vy * dt;
       e.rotation += e.vr * dt;
 
-      // Record motion trail for final 24 flags
       if (remaining <= 24) {
         e.trail.push({ x: e.x, y: e.y });
         if (e.trail.length > 7) e.trail.shift();
@@ -444,8 +482,8 @@ export class BattleEngine {
       }
     }
 
-    // Spatial hash grid for ultra-fast O(N) circle-circle collisions
-    const cellSize = Math.max(24, targetFlagR * 2.4);
+    // Spatial hash grid for O(N) ball-to-ball elastic collisions
+    const cellSize = Math.max(22, targetFlagR * 2.4);
     const grid = new Map<number, number[]>();
 
     for (let i = 0; i < this.entities.length; i++) {
@@ -498,28 +536,28 @@ export class BattleEngine {
               const velAlongNormal = rvx * nx + rvy * ny;
 
               if (velAlongNormal < 0) {
-                const restitution = remaining <= 16 ? 1.03 : 0.99;
+                const restitution = remaining <= 16 ? 1.02 : 0.96;
                 const impulse = (-(1 + restitution) * velAlongNormal) * 0.5;
                 a.vx -= impulse * nx;
                 a.vy -= impulse * ny;
                 b.vx += impulse * nx;
                 b.vy += impulse * ny;
 
-                a.vr = Math.max(-5, Math.min(5, a.vr + (Math.random() - 0.5) * 1.4));
-                b.vr = Math.max(-5, Math.min(5, b.vr + (Math.random() - 0.5) * 1.4));
+                a.vr = Math.max(-6, Math.min(6, a.vr + (Math.random() - 0.5) * 1.6));
+                b.vr = Math.max(-6, Math.min(6, b.vr + (Math.random() - 0.5) * 1.6));
 
                 const impactMag = Math.abs(velAlongNormal);
-                if (!this.isIdlePreview && impactMag > 160) {
-                  a.hitFlash = 0.6;
-                  b.hitFlash = 0.6;
+                if (!this.isIdlePreview && impactMag > 165) {
+                  a.hitFlash = 0.55;
+                  b.hitFlash = 0.55;
                   this.spawnClashSparks(
                     (a.x + b.x) * 0.5,
                     (a.y + b.y) * 0.5,
                     a.flag.colors[0] ?? '#FFFFFF',
                     b.flag.colors[0] ?? '#F59E0B'
                   );
-                  if (remaining <= 20) {
-                    soundFX.playClash(Math.min(1, impactMag / 340));
+                  if (remaining <= 28) {
+                    soundFX.playClash(Math.min(1, impactMag / 360));
                   }
                 }
               }
@@ -529,68 +567,170 @@ export class BattleEngine {
       }
     }
 
-    // Ring wall bounce & breach elimination check
+    // Dual-Border Wall Bounce & Two-Ring Elimination Check
     const survivors: ActiveFlagEntity[] = [];
+    const ringWallThickness = 4;
+
     for (let i = 0; i < this.entities.length; i++) {
       const e = this.entities[i];
       const dx = e.x - ARENA_CX;
       const dy = e.y - ARENA_CY;
-      const dist = Math.hypot(dx, dy);
+      const dist = Math.hypot(dx, dy) || 0.001;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      const angle = Math.atan2(dy, dx);
 
-      if (dist + e.radius >= this.ringRadius) {
-        const angle = Math.atan2(dy, dx);
-        const diff = Math.abs(angleDiff(angle, this.ringAngle));
-        const inBreach = !this.isIdlePreview && diff < this.breachHalfAngle;
+      const inInnerGap = !this.isIdlePreview && Math.abs(angleDiff(angle, this.innerRingAngle)) < this.innerBreachHalfAngle;
+      const inOuterGap = !this.isIdlePreview && Math.abs(angleDiff(angle, this.outerRingAngle)) < this.outerBreachHalfAngle;
 
-        if (inBreach) {
-          // Only eliminate once center nears/crosses the ring boundary
-          if (dist > this.ringRadius - e.radius * 0.25 && this.entities.length > 1) {
-            e.eliminated = true;
-            // Propel dramatically outward!
-            const nx = dx / (dist || 1);
-            const ny = dy / (dist || 1);
-            e.vx = nx * 270 + e.vx * 0.35;
-            e.vy = ny * 270 + e.vy * 0.35;
-            e.vr = (Math.random() > 0.5 ? 1 : -1) * 9;
-            this.eliminatedFlying.push(e);
-
-            const newRemaining = this.entities.length - 1 - (i - survivors.length);
-            const isLateStage = newRemaining <= 16;
-            this.spawnKnockoutBurst(e.x, e.y, e.flag, isLateStage);
-            soundFX.playKnockout(newRemaining);
-            this.timeSinceLastElim = 0;
-            this.lastRunnerUp = e.flag;
-
-            this.elimIdCounter += 1;
-            this.recentEliminations.unshift({
-              id: this.elimIdCounter,
-              flag: e.flag,
-              rank: newRemaining + 1,
-              timestamp: Date.now(),
-            });
-            if (this.recentEliminations.length > 6) {
-              this.recentEliminations.pop();
+      if (e.ringZone === 'inner') {
+        // Check contact with Inner Ring wall
+        if (dist + e.radius >= this.innerRadius) {
+          if (inInnerGap) {
+            // Passed through Inner Ring gap -> enters outer track between both borders!
+            if (dist > this.innerRadius + e.radius * 0.15) {
+              e.ringZone = 'between';
+              e.hitFlash = 0.7;
+              this.spawnBorderSparks(e.x, e.y, '#38BDF8');
+              soundFX.playRingPass();
             }
-            continue;
-          }
-        } else {
-          // Elastic bounce off solid ring wall
-          const nx = dx / (dist || 1);
-          const ny = dy / (dist || 1);
-          e.x = ARENA_CX + nx * (this.ringRadius - e.radius);
-          e.y = ARENA_CY + ny * (this.ringRadius - e.radius);
+          } else {
+            // SUPER BOUNCY rebound off Inner Ring border!
+            e.x = ARENA_CX + nx * (this.innerRadius - e.radius);
+            e.y = ARENA_CY + ny * (this.innerRadius - e.radius);
 
-          const dot = e.vx * nx + e.vy * ny;
-          if (dot > 0) {
-            const wallBounce = 1.02;
-            e.vx -= (1 + wallBounce) * dot * nx;
-            e.vy -= (1 + wallBounce) * dot * ny;
-            // Subtle tangential spin transfer from the rotating ring
-            e.vx += -ny * 18;
-            e.vy += nx * 18;
+            const dot = e.vx * nx + e.vy * ny;
+            if (dot > 0) {
+              const wallRestitution = 1.12;
+              e.vx -= (1 + wallRestitution) * dot * nx;
+              e.vy -= (1 + wallRestitution) * dot * ny;
+
+              // Guarantee a lively bouncy pop inward off the border so balls bounce high instead of rolling!
+              const inwardSpeed = -(e.vx * nx + e.vy * ny);
+              const minBouncePop = 240 + Math.random() * 85;
+              if (inwardSpeed < minBouncePop) {
+                const boost = minBouncePop - inwardSpeed;
+                e.vx -= nx * boost;
+                e.vy -= ny * boost;
+              }
+              // Small random angular scatter keeps drops chaotic and exciting
+              const scatter = (Math.random() - 0.5) * 95;
+              e.vx += -ny * scatter;
+              e.vy += nx * scatter;
+              e.vr = (Math.random() - 0.5) * 7;
+
+              if (!this.isIdlePreview && dot > 75) {
+                e.hitFlash = 0.45;
+                this.spawnBorderSparks(
+                  ARENA_CX + nx * this.innerRadius,
+                  ARENA_CY + ny * this.innerRadius,
+                  '#38BDF8'
+                );
+                soundFX.playBorderBounce(Math.min(1, dot / 340), false);
+              }
+            }
+          }
+        }
+      } else {
+        // Ball is in 'between' zone (between Inner Ring and Outer Ring)
+
+        // 1. Check collision with EXTERIOR of Inner Ring
+        const innerOuterLimit = this.innerRadius + ringWallThickness + e.radius;
+        if (dist < innerOuterLimit) {
+          if (inInnerGap && dist < this.innerRadius - e.radius * 0.15) {
+            // Lucky save! Bounced back into the inner circle through the inner gap
+            e.ringZone = 'inner';
+          } else if (!inInnerGap) {
+            e.x = ARENA_CX + nx * innerOuterLimit;
+            e.y = ARENA_CY + ny * innerOuterLimit;
+
+            const dot = e.vx * nx + e.vy * ny; // negative when moving inward toward inner ring
+            if (dot < 0) {
+              const wallRestitution = 1.1;
+              e.vx -= (1 + wallRestitution) * dot * nx;
+              e.vy -= (1 + wallRestitution) * dot * ny;
+
+              const outwardSpeed = e.vx * nx + e.vy * ny;
+              const minPop = 190 + Math.random() * 65;
+              if (outwardSpeed < minPop) {
+                const boost = minPop - outwardSpeed;
+                e.vx += nx * boost;
+                e.vy += ny * boost;
+              }
+              if (!this.isIdlePreview && Math.abs(dot) > 70) {
+                soundFX.playBorderBounce(Math.min(1, Math.abs(dot) / 320), false);
+              }
+            }
+          }
+        }
+
+        // 2. Check collision or ELIMINATION at Outer Ring
+        if (dist + e.radius >= this.outerRadius) {
+          if (inOuterGap) {
+            // Crossed BOTH borders -> ELIMINATED!
+            if (dist > this.outerRadius - e.radius * 0.1 && this.entities.length > 1) {
+              e.eliminated = true;
+              e.vx = nx * 290 + e.vx * 0.35;
+              e.vy = ny * 290 + e.vy * 0.35;
+              e.vr = (Math.random() > 0.5 ? 1 : -1) * 10;
+              this.eliminatedFlying.push(e);
+
+              const newRemaining = this.entities.length - 1 - (i - survivors.length);
+              const isLateStage = newRemaining <= 16;
+              this.spawnKnockoutBurst(e.x, e.y, e.flag, isLateStage);
+              soundFX.playKnockout(newRemaining);
+              this.timeSinceLastElim = 0;
+              this.lastRunnerUp = e.flag;
+
+              this.elimIdCounter += 1;
+              this.recentEliminations.unshift({
+                id: this.elimIdCounter,
+                flag: e.flag,
+                rank: newRemaining + 1,
+                timestamp: Date.now(),
+              });
+              if (this.recentEliminations.length > 6) {
+                this.recentEliminations.pop();
+              }
+              continue;
+            }
+          } else {
+            // SUPER BOUNCY rebound off Outer Ring border!
+            e.x = ARENA_CX + nx * (this.outerRadius - e.radius);
+            e.y = ARENA_CY + ny * (this.outerRadius - e.radius);
+
+            const dot = e.vx * nx + e.vy * ny;
+            if (dot > 0) {
+              const wallRestitution = 1.14;
+              e.vx -= (1 + wallRestitution) * dot * nx;
+              e.vy -= (1 + wallRestitution) * dot * ny;
+
+              const inwardSpeed = -(e.vx * nx + e.vy * ny);
+              const minBouncePop = 250 + Math.random() * 85;
+              if (inwardSpeed < minBouncePop) {
+                const boost = minBouncePop - inwardSpeed;
+                e.vx -= nx * boost;
+                e.vy -= ny * boost;
+              }
+              const scatter = (Math.random() - 0.5) * 110;
+              e.vx += -ny * scatter;
+              e.vy += nx * scatter;
+              e.vr = (Math.random() - 0.5) * 8;
+
+              if (!this.isIdlePreview && dot > 70) {
+                e.hitFlash = 0.5;
+                this.spawnBorderSparks(
+                  ARENA_CX + nx * this.outerRadius,
+                  ARENA_CY + ny * this.outerRadius,
+                  '#F97316'
+                );
+                soundFX.playBorderBounce(Math.min(1, dot / 340), true);
+              }
+            }
           }
         }
       }
+
       survivors.push(e);
     }
 
@@ -603,25 +743,25 @@ export class BattleEngine {
         this.reachedMilestones.add(64);
         this.stageBanner = 'Final 64';
         this.stageBannerTimer = 2.0;
-        this.triggerShockwave(ARENA_CX, ARENA_CY, this.ringRadius * 1.2, '#38BDF8', 3);
+        this.triggerShockwave(ARENA_CX, ARENA_CY, this.outerRadius * 1.1, '#38BDF8', 3);
       } else if (rem <= 16 && rem > 4 && !this.reachedMilestones.has(16)) {
         this.reachedMilestones.add(16);
         this.stageBanner = 'Final 16';
         this.stageBannerTimer = 2.4;
         soundFX.playStageAlert(false);
-        this.triggerShockwave(ARENA_CX, ARENA_CY, this.ringRadius * 1.25, '#F59E0B', 4);
+        this.triggerShockwave(ARENA_CX, ARENA_CY, this.outerRadius * 1.15, '#F59E0B', 4);
       } else if (rem <= 4 && rem > 2 && !this.reachedMilestones.has(4)) {
         this.reachedMilestones.add(4);
         this.stageBanner = 'Final 4';
         this.stageBannerTimer = 2.4;
         soundFX.playStageAlert(false);
-        this.triggerShockwave(ARENA_CX, ARENA_CY, this.ringRadius * 1.3, '#F59E0B', 4.5);
+        this.triggerShockwave(ARENA_CX, ARENA_CY, this.outerRadius * 1.2, '#F59E0B', 4.5);
       } else if (rem === 2 && !this.reachedMilestones.has(2)) {
         this.reachedMilestones.add(2);
         this.stageBanner = 'Championship Duel';
         this.stageBannerTimer = 3.0;
         soundFX.playStageAlert(true);
-        this.triggerShockwave(ARENA_CX, ARENA_CY, this.ringRadius * 1.35, '#FBBF24', 5);
+        this.triggerShockwave(ARENA_CX, ARENA_CY, this.outerRadius * 1.25, '#FBBF24', 5);
       } else if (rem === 1 && !this.championCelebrationMode) {
         this.championCelebrationMode = true;
         this.championEntity = this.entities[0];
@@ -640,20 +780,18 @@ export class BattleEngine {
   }
 
   private updateVisualEffects(dt: number): void {
-    // Eliminated flying flags
     for (let i = this.eliminatedFlying.length - 1; i >= 0; i--) {
       const f = this.eliminatedFlying[i];
       f.x += f.vx * dt;
       f.y += f.vy * dt;
-      f.vy += 260 * dt;
+      f.vy += 320 * dt;
       f.rotation += f.vr * dt;
-      f.fadeAlpha -= dt * 1.6;
+      f.fadeAlpha -= dt * 1.5;
       if (f.fadeAlpha <= 0) {
         this.eliminatedFlying.splice(i, 1);
       }
     }
 
-    // Particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life += dt;
@@ -672,7 +810,6 @@ export class BattleEngine {
       p.alpha = 1 - p.life / p.maxLife;
     }
 
-    // Shockwaves
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       const sw = this.shockwaves[i];
       sw.radius += (sw.maxRadius - sw.radius) * Math.min(1, dt * 6.5) + 40 * dt;
@@ -682,7 +819,6 @@ export class BattleEngine {
       }
     }
 
-    // Floating KO tags
     for (let i = this.floatingTags.length - 1; i >= 0; i--) {
       const t = this.floatingTags[i];
       t.y += t.vy * dt;
@@ -704,10 +840,84 @@ export class BattleEngine {
     });
   }
 
+  private drawRing(
+    ctx: CanvasRenderingContext2D,
+    radius: number,
+    gapAngle: number,
+    gapHalf: number,
+    strokeColor: string,
+    glowColor: string,
+    gateColor: string,
+    lineWidth: number
+  ): void {
+    const startArc = gapAngle + gapHalf;
+    const endArc = gapAngle + Math.PI * 2 - gapHalf;
+
+    // Dashed breach danger arc
+    if (!this.isIdlePreview && !this.championCelebrationMode) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.arc(ARENA_CX, ARENA_CY, radius, gapAngle - gapHalf, gapAngle + gapHalf);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Main glowing ring arc
+    ctx.save();
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = lineWidth;
+    ctx.lineCap = 'round';
+    ctx.shadowColor = glowColor;
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    if (this.championCelebrationMode || this.isIdlePreview) {
+      ctx.arc(ARENA_CX, ARENA_CY, radius, 0, Math.PI * 2);
+    } else {
+      ctx.arc(ARENA_CX, ARENA_CY, radius, startArc, endArc);
+    }
+    ctx.stroke();
+
+    // Crisp bright inner core stroke
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#F8FAFC';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    if (this.championCelebrationMode || this.isIdlePreview) {
+      ctx.arc(ARENA_CX, ARENA_CY, radius, 0, Math.PI * 2);
+    } else {
+      ctx.arc(ARENA_CX, ARENA_CY, radius, startArc, endArc);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // Glowing Gatepost beacons on either side of the gap
+    if (!this.isIdlePreview && !this.championCelebrationMode) {
+      for (const ga of [startArc, endArc]) {
+        const gx = ARENA_CX + Math.cos(ga) * radius;
+        const gy = ARENA_CY + Math.sin(ga) * radius;
+        ctx.save();
+        ctx.fillStyle = gateColor;
+        ctx.shadowColor = gateColor;
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(gx, gy, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(gx, gy, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
   public render(ctx: CanvasRenderingContext2D): void {
     ctx.save();
 
-    // 1. Deep Arena Studio Backdrop (9:16)
+    // 1. Deep Arena Studio Backdrop
     const bgGrad = ctx.createRadialGradient(
       ARENA_CX,
       ARENA_CY,
@@ -722,42 +932,40 @@ export class BattleEngine {
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
 
-    // Subtle geometric stadium crosshair lines
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.05)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(ARENA_CX, ARENA_CY, BASE_ARENA_RADIUS + 26, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(ARENA_CX, ARENA_CY, this.ringRadius * 0.55, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Inner arena floor disc glow
+    // Subtle outer track zone shading between Inner Ring and Outer Ring
     const remaining = this.entities.length;
     const isFinalShowdown = !this.isIdlePreview && remaining <= 16;
     const isFinalTwo = !this.isIdlePreview && remaining <= 2;
 
+    ctx.save();
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.055)';
+    ctx.beginPath();
+    ctx.arc(ARENA_CX, ARENA_CY, this.outerRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Inner arena floor disc glow
     const floorGrad = ctx.createRadialGradient(
       ARENA_CX,
       ARENA_CY,
       10,
       ARENA_CX,
       ARENA_CY,
-      this.ringRadius
+      this.innerRadius
     );
     if (this.championCelebrationMode) {
-      floorGrad.addColorStop(0, 'rgba(245, 158, 11, 0.22)');
-      floorGrad.addColorStop(1, 'rgba(15, 23, 42, 0.55)');
+      floorGrad.addColorStop(0, 'rgba(245, 158, 11, 0.24)');
+      floorGrad.addColorStop(1, 'rgba(15, 23, 42, 0.7)');
     } else if (isFinalTwo) {
-      floorGrad.addColorStop(0, 'rgba(245, 158, 11, 0.14)');
-      floorGrad.addColorStop(1, 'rgba(15, 23, 42, 0.65)');
+      floorGrad.addColorStop(0, 'rgba(245, 158, 11, 0.16)');
+      floorGrad.addColorStop(1, 'rgba(15, 23, 42, 0.72)');
     } else {
-      floorGrad.addColorStop(0, 'rgba(30, 41, 59, 0.45)');
-      floorGrad.addColorStop(1, 'rgba(10, 15, 28, 0.75)');
+      floorGrad.addColorStop(0, 'rgba(30, 41, 59, 0.55)');
+      floorGrad.addColorStop(1, 'rgba(10, 15, 28, 0.82)');
     }
     ctx.fillStyle = floorGrad;
     ctx.beginPath();
-    ctx.arc(ARENA_CX, ARENA_CY, this.ringRadius, 0, Math.PI * 2);
+    ctx.arc(ARENA_CX, ARENA_CY, this.innerRadius, 0, Math.PI * 2);
     ctx.fill();
 
     // 2. Shockwaves
@@ -772,84 +980,47 @@ export class BattleEngine {
       ctx.restore();
     }
 
-    // 3. Rotating Elimination Ring (arc excluding the breach opening)
-    const startArc = this.ringAngle + this.breachHalfAngle;
-    const endArc = this.ringAngle + Math.PI * 2 - this.breachHalfAngle;
+    // 3A. INNER RING (Clockwise — Cyan-Blue -> Gold in Final 16)
+    const innerColor = this.championCelebrationMode
+      ? '#F59E0B'
+      : isFinalShowdown
+        ? '#FBBF24'
+        : '#38BDF8';
+    const innerGlow = this.championCelebrationMode || isFinalShowdown ? '#F59E0B' : '#0EA5E9';
+    this.drawRing(
+      ctx,
+      this.innerRadius,
+      this.innerRingAngle,
+      this.innerBreachHalfAngle,
+      innerColor,
+      innerGlow,
+      '#EF4444',
+      6
+    );
 
-    // Subtle dashed breach danger zone arc
-    if (!this.isIdlePreview && !this.championCelebrationMode) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([6, 6]);
-      ctx.beginPath();
-      ctx.arc(
-        ARENA_CX,
-        ARENA_CY,
-        this.ringRadius,
-        this.ringAngle - this.breachHalfAngle,
-        this.ringAngle + this.breachHalfAngle
-      );
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Outer metallic halo of ring
-    ctx.save();
-    ctx.strokeStyle = this.championCelebrationMode
+    // 3B. OUTER RING (Counter-Clockwise — Vibrant Orange-Red -> Radiant Gold)
+    const outerColor = this.championCelebrationMode
+      ? '#FBBF24'
+      : isFinalTwo
+        ? '#EF4444'
+        : '#F97316';
+    const outerGlow = this.championCelebrationMode
       ? '#F59E0B'
       : isFinalTwo
-        ? '#FBBF24'
-        : isFinalShowdown
-          ? '#F59E0B'
-          : '#38BDF8';
-    ctx.lineWidth = 7;
-    ctx.lineCap = 'round';
-    ctx.shadowColor = isFinalShowdown || this.championCelebrationMode ? '#F59E0B' : '#0EA5E9';
-    ctx.shadowBlur = 16;
-    ctx.beginPath();
-    if (this.championCelebrationMode || this.isIdlePreview) {
-      ctx.arc(ARENA_CX, ARENA_CY, this.ringRadius, 0, Math.PI * 2);
-    } else {
-      ctx.arc(ARENA_CX, ARENA_CY, this.ringRadius, startArc, endArc);
-    }
-    ctx.stroke();
+        ? '#EF4444'
+        : '#EA580C';
+    this.drawRing(
+      ctx,
+      this.outerRadius,
+      this.outerRingAngle,
+      this.outerBreachHalfAngle,
+      outerColor,
+      outerGlow,
+      '#F43F5E',
+      6.5
+    );
 
-    // Crisp bright inner core stroke on the ring
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = '#F8FAFC';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    if (this.championCelebrationMode || this.isIdlePreview) {
-      ctx.arc(ARENA_CX, ARENA_CY, this.ringRadius, 0, Math.PI * 2);
-    } else {
-      ctx.arc(ARENA_CX, ARENA_CY, this.ringRadius, startArc, endArc);
-    }
-    ctx.stroke();
-    ctx.restore();
-
-    // Glowing Gatepost nodes on either side of the breach
-    if (!this.isIdlePreview && !this.championCelebrationMode) {
-      const gateAngles = [startArc, endArc];
-      for (const ga of gateAngles) {
-        const gx = ARENA_CX + Math.cos(ga) * this.ringRadius;
-        const gy = ARENA_CY + Math.sin(ga) * this.ringRadius;
-        ctx.save();
-        ctx.fillStyle = '#EF4444';
-        ctx.shadowColor = '#EF4444';
-        ctx.shadowBlur = 12;
-        ctx.beginPath();
-        ctx.arc(gx, gy, 5.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.arc(gx, gy, 2.3, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-    }
-
-    // 4. Flying eliminated flags (behind active ring)
+    // 4. Flying eliminated flags
     for (const f of this.eliminatedFlying) {
       const sprite = getCircleFlagSprite(f.flag);
       const drawR = f.radius * (0.65 + f.fadeAlpha * 0.35);
@@ -865,7 +1036,6 @@ export class BattleEngine {
     const showLabels = !this.isIdlePreview && remaining <= 16 && !this.championCelebrationMode;
 
     for (const e of this.entities) {
-      // Motion trail for final 24
       if (e.trail.length > 1) {
         ctx.save();
         ctx.strokeStyle = e.flag.colors[0] ?? '#38BDF8';
@@ -882,7 +1052,6 @@ export class BattleEngine {
         ctx.restore();
       }
 
-      // Champion golden halo
       if (this.championCelebrationMode && e === this.championEntity) {
         ctx.save();
         ctx.strokeStyle = '#F59E0B';
@@ -901,7 +1070,6 @@ export class BattleEngine {
       ctx.rotate(e.rotation);
       ctx.drawImage(sprite, -e.radius, -e.radius, e.radius * 2, e.radius * 2);
 
-      // Brief impact highlight flash
       if (e.hitFlash > 0) {
         ctx.globalAlpha = e.hitFlash * 0.55;
         ctx.fillStyle = '#FFFFFF';
@@ -911,10 +1079,12 @@ export class BattleEngine {
       }
       ctx.restore();
 
-      // Readable country code / name tag when <= 16 remain
       if (showLabels) {
         ctx.save();
-        ctx.font = remaining <= 4 ? '700 13px "Plus Jakarta Sans", sans-serif' : '600 11px "JetBrains Mono", monospace';
+        ctx.font =
+          remaining <= 4
+            ? '700 13px "Plus Jakarta Sans", sans-serif'
+            : '600 11px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
         const label = remaining <= 4 ? e.flag.name : e.flag.code;

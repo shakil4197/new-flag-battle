@@ -934,13 +934,13 @@ export function getCircleFlagSprite(flag: FlagCountry): HTMLCanvasElement {
   const cached = circleSpriteCache.get(flag.code);
   if (cached) return cached;
 
-  const size = 96;
+  const size = 160;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    const r = size * 0.5 - 3;
+    const r = size * 0.5 - 4;
     ctx.save();
     ctx.beginPath();
     ctx.arc(size / 2, size / 2, r, 0, Math.PI * 2);
@@ -957,7 +957,7 @@ export function getCircleFlagSprite(flag: FlagCountry): HTMLCanvasElement {
     const sheen = ctx.createRadialGradient(
       size * 0.34,
       size * 0.26,
-      2,
+      3,
       size * 0.5,
       size * 0.5,
       r
@@ -970,8 +970,8 @@ export function getCircleFlagSprite(flag: FlagCountry): HTMLCanvasElement {
     ctx.restore();
 
     // Crisp medallion border so dark flags stand out vividly on dark arena
-    ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.88)';
+    ctx.lineWidth = 4.5;
     ctx.beginPath();
     ctx.arc(size / 2, size / 2, r, 0, Math.PI * 2);
     ctx.stroke();
@@ -986,8 +986,8 @@ export function getRectFlagDataUrl(flag: FlagCountry): string {
   if (cached) return cached;
 
   if (typeof document === 'undefined') return '';
-  const w = 96;
-  const h = 64;
+  const w = 192;
+  const h = 128;
   let canvas = rectSpriteCache.get(flag.code);
   if (!canvas) {
     canvas = document.createElement('canvas');

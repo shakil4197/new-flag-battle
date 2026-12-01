@@ -120,11 +120,18 @@ export default function App() {
 
   const handleStartTournament = useCallback(() => {
     soundFX.unlock();
+    soundFX.startMusic();
     soundFX.playCountdownTick(true);
     setChampionInfo(null);
     setGameState('PLAYING');
     setMobileLeaderboardOpen(false);
     engineRef.current?.startNewMatch();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      soundFX.stopMusic();
+    };
   }, []);
 
   const handleTogglePause = useCallback(() => {
@@ -216,71 +223,57 @@ export default function App() {
   }, [gameState, launchNextMatch, matchNumber]);
 
   return (
-    <div className="h-screen flex flex-col bg-[#090E1A] text-slate-100 overflow-hidden">
-      {/* Main Studio Workspace — Full Viewport Height without top/bottom chrome */}
-      <main className="flex-1 min-h-0 w-full max-w-[1360px] mx-auto p-2 sm:p-4 lg:px-8 lg:py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-stretch">
-        {/* Left / Center Focal Anchor: Pure Full-Height 9:16 Game Viewport */}
-        <div className="lg:col-span-7 flex flex-col items-center justify-center min-h-0 h-full">
-          <ArenaStage
-            gameState={gameState}
-            matchNumber={matchNumber}
-            speed={speed}
-            muted={muted}
-            snapshot={snapshot}
-            championInfo={championInfo}
-            countdownSeconds={countdownSeconds}
-            countdownTotal={AUTO_NEXT_SECONDS}
-            leaderboardCount={leaderboard.length}
-            engineRef={engineRef}
-            onStartTournament={handleStartTournament}
-            onTogglePause={handleTogglePause}
-            onResume={handleTogglePause}
-            onRestartMatch={handleRestartCurrentMatch}
-            onSkipCountdown={handleSkipCountdown}
-            onToggleMute={handleToggleMute}
-            onCycleSpeed={() => setSpeed((prev) => (prev === 1 ? 2 : prev === 2 ? 4 : 1))}
-            onOpenLeaderboard={() => setMobileLeaderboardOpen(true)}
-            onSnapshot={setSnapshot}
-            onChampionCrowned={handleChampionCrowned}
-          />
-        </div>
-
-        {/* Right Side Companion Panel on Desktop */}
-        <div className="hidden lg:flex lg:col-span-5 min-h-0 flex-col">
-          <LeaderboardPanel
-            activeTab={panelTab}
-            onTabChange={setPanelTab}
-            leaderboard={leaderboard}
-            matchHistory={matchHistory}
-            remainingFlags={snapshot.remainingFlags}
-            totalMatchesCompleted={matchHistory.length}
-            onClearLeaderboard={handleClearLeaderboard}
-          />
-        </div>
+    <div className="h-screen w-screen flex items-center justify-center bg-[#070B14] text-slate-100 overflow-hidden">
+      {/* Strictly 1080x1920 OBS Studio Broadcast Screen (no sidebars on any resolution) */}
+      <main className="w-full h-full flex items-center justify-center overflow-hidden">
+        <ArenaStage
+          gameState={gameState}
+          matchNumber={matchNumber}
+          speed={speed}
+          muted={muted}
+          snapshot={snapshot}
+          championInfo={championInfo}
+          countdownSeconds={countdownSeconds}
+          countdownTotal={AUTO_NEXT_SECONDS}
+          leaderboardCount={leaderboard.length}
+          engineRef={engineRef}
+          onStartTournament={handleStartTournament}
+          onTogglePause={handleTogglePause}
+          onResume={handleTogglePause}
+          onRestartMatch={handleRestartCurrentMatch}
+          onSkipCountdown={handleSkipCountdown}
+          onToggleMute={handleToggleMute}
+          onCycleSpeed={() => setSpeed((prev) => (prev === 1 ? 2 : prev === 2 ? 4 : 1))}
+          onOpenLeaderboard={() => setMobileLeaderboardOpen(true)}
+          onSnapshot={setSnapshot}
+          onChampionCrowned={handleChampionCrowned}
+        />
       </main>
 
-      {/* Mobile / Narrow Viewport Leaderboard Drawer */}
+      {/* On-Demand Leaderboard Overlay Drawer */}
       {mobileLeaderboardOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex flex-col bg-[#090E1A]/95 backdrop-blur-xs p-3">
-          <div className="flex justify-end mb-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setMobileLeaderboardOpen(false)}
-              className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold transition-colors cursor-pointer"
-            >
-              Close
-            </button>
-          </div>
-          <div className="flex-1 min-h-0">
-            <LeaderboardPanel
-              activeTab={panelTab}
-              onTabChange={setPanelTab}
-              leaderboard={leaderboard}
-              matchHistory={matchHistory}
-              remainingFlags={snapshot.remainingFlags}
-              totalMatchesCompleted={matchHistory.length}
-              onClearLeaderboard={handleClearLeaderboard}
-            />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#070B14]/92 backdrop-blur-xs p-4">
+          <div className="w-full max-w-[560px] h-full max-h-[860px] flex flex-col">
+            <div className="flex justify-end mb-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => setMobileLeaderboardOpen(false)}
+                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm font-semibold transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+            <div className="flex-1 min-h-0">
+              <LeaderboardPanel
+                activeTab={panelTab}
+                onTabChange={setPanelTab}
+                leaderboard={leaderboard}
+                matchHistory={matchHistory}
+                remainingFlags={snapshot.remainingFlags}
+                totalMatchesCompleted={matchHistory.length}
+                onClearLeaderboard={handleClearLeaderboard}
+              />
+            </div>
           </div>
         </div>
       )}
